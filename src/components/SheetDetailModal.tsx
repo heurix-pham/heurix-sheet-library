@@ -3,6 +3,7 @@ import { Check, Copy, Download, MapPin, Pause, Play, Sparkles, Volume2, X } from
 import type { IndexEntry, SkySheetDoc } from '../types';
 import { fetchSheetDoc, type AuthSession } from '../utils/api';
 import {
+  mapCatalogInstrumentToPreview,
   PREVIEW_INSTRUMENTS,
   type PreviewInstrument,
   type PreviewPlayMode,
@@ -46,8 +47,19 @@ export const SheetDetailModal: React.FC<Props> = ({
   const [doc, setDoc] = useState<SkySheetDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [instrument, setInstrument] = useState<PreviewInstrument>(previewPrefs.instrument);
-  const [playMode, setPlayMode] = useState<PreviewPlayMode>(previewPrefs.playMode);
+  const ranked = scoreInstruments(entry, allInstruments).slice(0, 8);
+  const locations = KEY_LOCATIONS[entry.k] || KEY_LOCATIONS[0];
+
+  const [instrument, setInstrument] = useState<PreviewInstrument>(() =>
+    previewPrefs.useCustom
+      ? previewPrefs.instrument
+      : mapCatalogInstrumentToPreview(ranked[0]?.instrument || 'Piano'),
+  );
+  const [playMode, setPlayMode] = useState<PreviewPlayMode>(() => {
+    if (previewPrefs.useCustom) return previewPrefs.playMode;
+    const suggested = suggestPlayMode(entry);
+    return suggested === 'Quick Tap' ? 'quick_tap' : suggested === 'Full Sustain' ? 'full_sustain' : 'short_hold';
+  });
   const [pitchLevel, setPitchLevel] = useState<number>(previewPrefs.pitchOverride ?? entry.k);
   const [speed, setSpeed] = useState(previewPrefs.speed);
   const [posMs, setPosMs] = useState(0);
@@ -70,10 +82,10 @@ export const SheetDetailModal: React.FC<Props> = ({
         const effPitch = previewPrefs.useCustom && previewPrefs.pitchOverride !== null
           ? previewPrefs.pitchOverride
           : loaded.pitchLevel;
-        player.setInstrument(previewPrefs.instrument);
-        player.setPlayMode(previewPrefs.playMode);
+        player.setInstrument(instrument);
+        player.setPlayMode(playMode);
         player.setPitchLevel(effPitch);
-        player.setSpeed(previewPrefs.speed);
+        player.setSpeed(previewPrefs.useCustom ? previewPrefs.speed : 1.0);
         setTotalMs(loaded.durationMs);
         setPitchLevel(effPitch);
       })
@@ -88,9 +100,6 @@ export const SheetDetailModal: React.FC<Props> = ({
       player.stop();
     };
   }, [entry.p, session, player]);
-
-  const ranked = scoreInstruments(entry, allInstruments).slice(0, 8);
-  const locations = KEY_LOCATIONS[entry.k] || KEY_LOCATIONS[0];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">

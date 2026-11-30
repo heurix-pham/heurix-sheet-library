@@ -1,3 +1,12 @@
+import {
+  ElectricPiano,
+  Mellotron,
+  Reverb,
+  Smolken,
+  Soundfont,
+  SplendidGrandPiano,
+  Versilian,
+} from 'smplr';
 import type { SkySheetDoc } from '../types';
 
 const SKY_DIATONIC_OFFSETS = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
@@ -17,11 +26,15 @@ export type PreviewInstrument =
   | 'violin'
   | 'flute'
   | 'pan_flute'
+  | 'vessel_flute'
   | 'harmonica'
   | 'saxophone'
   | 'horn'
+  | 'bugle'
   | 'cello'
   | 'bass'
+  | 'contrabass'
+  | 'handpan'
   | 'aurora_voice'
   | 'bells';
 
@@ -37,18 +50,64 @@ export const PREVIEW_INSTRUMENTS: Array<{ id: PreviewInstrument; label: string; 
   { id: 'lute', label: 'Lute (C3–C5)', group: 'Plucked' },
   { id: 'ukulele', label: 'Ukulele (C4–C6)', group: 'Plucked' },
   { id: 'kalimba', label: 'Kalimba (C4–C6)', group: 'Plucked' },
-  { id: 'electric_guitar', label: 'Electric Guitar (C3–C5 · Sustain)', group: 'Sustain' },
+  { id: 'electric_guitar', label: 'Electric Guitar (C3–C5 · Sustain)', group: 'Electric' },
   { id: 'violin', label: 'Violin (C4–C6 · Sustain)', group: 'Bowed' },
   { id: 'cello', label: 'Cello (C2–C4 · Sustain)', group: 'Bass' },
-  { id: 'bass', label: 'Bass / Contrabass (C2–C4)', group: 'Bass' },
+  { id: 'bass', label: 'Bass (C2–C4)', group: 'Bass' },
+  { id: 'contrabass', label: 'Contrabass (C2–C4 · Sustain)', group: 'Bass' },
   { id: 'flute', label: 'Flute (C4–C6 · Sustain)', group: 'Wind' },
   { id: 'pan_flute', label: 'Pan Flute (C4–C6 · Sustain)', group: 'Wind' },
+  { id: 'vessel_flute', label: 'Vessel Flute / Ocarina (C4–C6)', group: 'Wind' },
   { id: 'harmonica', label: 'Harmonica (C4–C6 · Sustain)', group: 'Wind' },
   { id: 'saxophone', label: 'Saxophone (C4–C6 · Sustain)', group: 'Wind' },
   { id: 'horn', label: 'Horn (C3–C5 · Sustain)', group: 'Wind' },
+  { id: 'bugle', label: 'Bugle (C4–C6)', group: 'Wind' },
+  { id: 'handpan', label: 'Handpan (8-Key)', group: 'Special' },
   { id: 'aurora_voice', label: 'AURORA Voice (Sustain)', group: 'Special' },
   { id: 'bells', label: 'Bells (Chime)', group: 'Special' },
 ];
+
+type StudioSpec =
+  | { engine: 'splendid' }
+  | { engine: 'versilian'; name: string }
+  | { engine: 'mellotron'; name: string }
+  | { engine: 'smolken'; name: string }
+  | { engine: 'epiano'; name: string }
+  | { engine: 'soundfont'; name: string };
+
+const STUDIO_INSTRUMENT_MAP: Record<PreviewInstrument, StudioSpec> = {
+  piano: { engine: 'splendid' },
+  grand_piano: { engine: 'versilian', name: 'Chordophones/Zithers/Grand Piano, Steinway B' },
+  winter_piano: { engine: 'versilian', name: 'Chordophones/Zithers/Upright Piano, Yamaha' },
+  lithophone: { engine: 'versilian', name: 'Idiophones/Struck Idiophones/Marimba' },
+  harp: { engine: 'versilian', name: 'Chordophones/Composite Chordophones/Concert Harp' },
+  guitar: { engine: 'soundfont', name: 'acoustic_guitar_nylon' },
+  lute: { engine: 'versilian', name: 'Chordophones/Composite Chordophones/Folk Harp' },
+  ukulele: { engine: 'soundfont', name: 'acoustic_guitar_nylon' },
+  kalimba: { engine: 'versilian', name: 'Idiophones/Plucked Idiophones/Kalimba, Kenya' },
+  electric_guitar: { engine: 'soundfont', name: 'electric_guitar_clean' },
+  violin: { engine: 'mellotron', name: 'MKII VIOLINS' },
+  cello: { engine: 'mellotron', name: 'TRON CELLO' },
+  bass: { engine: 'smolken', name: 'Pizzicato' },
+  contrabass: { engine: 'smolken', name: 'Arco' },
+  flute: { engine: 'mellotron', name: 'TRON FLUTE' },
+  pan_flute: { engine: 'versilian', name: 'Aerophones/Edge-blown Aerophones/Baroque Alto Recorder - SusVib' },
+  vessel_flute: { engine: 'versilian', name: 'Aerophones/Edge-blown Aerophones/Ocarina, Typical - SusVib' },
+  harmonica: { engine: 'versilian', name: 'Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C - Normal' },
+  saxophone: { engine: 'versilian', name: 'Aerophones/Reed Aerophones/Tenor Saxophone - Vibrato' },
+  horn: { engine: 'soundfont', name: 'french_horn' },
+  bugle: { engine: 'mellotron', name: 'CHMB TRUMPET' },
+  handpan: { engine: 'versilian', name: 'Idiophones/Struck Idiophones/Vibraphone - Soft Mallets' },
+  aurora_voice: { engine: 'mellotron', name: '8VOICE CHOIR' },
+  bells: { engine: 'versilian', name: 'Idiophones/Struck Idiophones/Hand Bells, Nepalese' },
+};
+
+export function mapCatalogInstrumentToPreview(name: string): PreviewInstrument {
+  const norm = name.trim().toLowerCase().replace(/\s+/g, '_');
+  const valid = new Set<string>(PREVIEW_INSTRUMENTS.map((i) => i.id));
+  if (valid.has(norm)) return norm as PreviewInstrument;
+  return 'piano';
+}
 
 interface ParsedNote {
   timeMs: number;
@@ -70,11 +129,15 @@ const OCTAVE_SHIFT: Record<PreviewInstrument, number> = {
   violin: 0,
   flute: 0,
   pan_flute: 0,
+  vessel_flute: 0,
   harmonica: 0,
   saxophone: 0,
   horn: -12,
-  cello: -24,
-  bass: -24,
+  bugle: 0,
+  cello: -12,
+  bass: 0,
+  contrabass: 0,
+  handpan: 0,
   aurora_voice: 0,
   bells: 0,
 };
@@ -83,16 +146,34 @@ const SUSTAIN_CAPABLE = new Set<PreviewInstrument>([
   'electric_guitar',
   'violin',
   'cello',
+  'contrabass',
   'flute',
   'pan_flute',
+  'vessel_flute',
   'harmonica',
   'saxophone',
   'horn',
   'aurora_voice',
 ]);
 
+interface PlayableInstrument {
+  load: Promise<unknown>;
+  start: (opts: { note: number; time?: number; duration?: number; velocity?: number }) => unknown;
+  stop: () => void;
+  output?: { addEffect?: (name: string, effect: unknown, mix: number) => void };
+}
+
+const SKY_NATIVE_WAV_INSTRUMENTS = new Set<PreviewInstrument>(['piano', 'harp', 'guitar', 'flute', 'violin']);
+
+export interface AudioAuthSession {
+  baseUrl: string;
+  token: string;
+}
+
 export class WebSkyAudioPlayer {
   private ctx: AudioContext | null = null;
+  private reverb: Reverb | null = null;
+  private session: AudioAuthSession | null = null;
   private notes: ParsedNote[] = [];
   private totalDurationMs = 0;
   private playing = false;
@@ -103,9 +184,18 @@ export class WebSkyAudioPlayer {
   private positionMs = 0;
   private anchorPerfMs = 0;
   private nextIdx = 0;
+  private playGen = 0;
   private timerId: number | null = null;
   private activeNodes = new Set<AudioScheduledSourceNode>();
+  private loadingWav = new Map<PreviewInstrument, Promise<Array<AudioBuffer | null> | null>>();
+  private readyWav = new Map<PreviewInstrument, Array<AudioBuffer | null>>();
+  private loadingInst = new Map<PreviewInstrument, Promise<PlayableInstrument | null>>();
+  private readyInst = new Map<PreviewInstrument, PlayableInstrument>();
   private onProgress: ((posMs: number, playing: boolean) => void) | null = null;
+
+  setSession(session: AudioAuthSession | null): void {
+    this.session = session;
+  }
 
   load(doc: SkySheetDoc, onProgress: (posMs: number, playing: boolean) => void): { durationMs: number; pitchLevel: number } {
     this.stop();
@@ -145,8 +235,85 @@ export class WebSkyAudioPlayer {
     return { durationMs: this.totalDurationMs, pitchLevel: this.pitchLevel };
   }
 
+  private ensureSkyWavInstrument(inst: PreviewInstrument): Promise<Array<AudioBuffer | null> | null> {
+    const ctx = this.ctx;
+    const sess = this.session;
+    if (!ctx || !sess || !SKY_NATIVE_WAV_INSTRUMENTS.has(inst)) return Promise.resolve(null);
+    const cached = this.readyWav.get(inst);
+    if (cached) return Promise.resolve(cached);
+    const existing = this.loadingWav.get(inst);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const buffers = await Promise.all(
+          Array.from({ length: 15 }, async (_, slot) => {
+            const res = await fetch(`${sess.baseUrl}/files/instruments/${inst}/${slot}.wav`, {
+              headers: { Authorization: `Bearer ${sess.token}` },
+            });
+            if (!res.ok) return null;
+            const arr = await res.arrayBuffer();
+            return ctx.decodeAudioData(arr);
+          }),
+        );
+        if (buffers.some(Boolean)) {
+          this.readyWav.set(inst, buffers);
+          return buffers;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    })();
+    this.loadingWav.set(inst, promise);
+    return promise;
+  }
+
+  private ensureStudioInstrument(inst: PreviewInstrument): Promise<PlayableInstrument | null> {
+    const ctx = this.ctx;
+    if (!ctx) return Promise.resolve(null);
+    const cached = this.readyInst.get(inst);
+    if (cached) return Promise.resolve(cached);
+    const existing = this.loadingInst.get(inst);
+    if (existing) return existing;
+
+    const spec = STUDIO_INSTRUMENT_MAP[inst];
+    const promise = (async () => {
+      try {
+        let player: PlayableInstrument;
+        if (spec.engine === 'splendid') {
+          player = new SplendidGrandPiano(ctx, { volume: 105 }) as unknown as PlayableInstrument;
+        } else if (spec.engine === 'versilian') {
+          player = new Versilian(ctx, { instrument: spec.name, volume: 105 }) as unknown as PlayableInstrument;
+        } else if (spec.engine === 'mellotron') {
+          player = new Mellotron(ctx, { instrument: spec.name, volume: 95 }) as unknown as PlayableInstrument;
+        } else if (spec.engine === 'smolken') {
+          player = new Smolken(ctx, { instrument: spec.name, volume: 110 }) as unknown as PlayableInstrument;
+        } else if (spec.engine === 'epiano') {
+          player = new ElectricPiano(ctx, { instrument: spec.name, volume: 100 }) as unknown as PlayableInstrument;
+        } else {
+          player = new Soundfont(ctx, { instrument: spec.name, kit: 'MusyngKite', volume: 105 }) as unknown as PlayableInstrument;
+        }
+        await player.load;
+        if (!this.reverb) this.reverb = new Reverb(ctx);
+        player.output?.addEffect?.('reverb', this.reverb, 0.22);
+        this.readyInst.set(inst, player);
+        return player;
+      } catch {
+        return null;
+      }
+    })();
+    this.loadingInst.set(inst, promise);
+    return promise;
+  }
+
   setInstrument(inst: PreviewInstrument): void {
     this.instrument = inst;
+    if (SKY_NATIVE_WAV_INSTRUMENTS.has(inst) && this.session) {
+      void this.ensureSkyWavInstrument(inst);
+    } else {
+      void this.ensureStudioInstrument(inst);
+    }
   }
 
   setPitchLevel(pl: number): void {
@@ -173,11 +340,42 @@ export class WebSkyAudioPlayer {
   warmup(): void {
     if (!this.ctx) this.ctx = new AudioContext();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument) && this.session) {
+      void this.ensureSkyWavInstrument(this.instrument);
+    } else {
+      void this.ensureStudioInstrument(this.instrument);
+    }
   }
 
-  play(): void {
+  async play(): Promise<void> {
     if (!this.notes.length || this.playing) return;
     this.warmup();
+    const myGen = ++this.playGen;
+    if (SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument) && this.session) {
+      if (!this.readyWav.has(this.instrument)) {
+        const wavs = await Promise.race([
+          this.ensureSkyWavInstrument(this.instrument),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10000)),
+        ]);
+        if (myGen !== this.playGen) return;
+        if (!wavs && !this.readyInst.has(this.instrument)) {
+          await Promise.race([
+            this.ensureStudioInstrument(this.instrument),
+            new Promise((resolve) => window.setTimeout(resolve, 10000)),
+          ]);
+        }
+      }
+    } else if (!this.readyInst.has(this.instrument)) {
+      await Promise.race([
+        this.ensureStudioInstrument(this.instrument),
+        new Promise((resolve) => window.setTimeout(resolve, 15000)),
+      ]);
+    }
+    if (myGen !== this.playGen) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      await this.ctx.resume().catch(() => undefined);
+    }
+    if (myGen !== this.playGen) return;
     if (this.positionMs >= this.totalDurationMs) {
       this.positionMs = 0;
       this.nextIdx = 0;
@@ -190,6 +388,7 @@ export class WebSkyAudioPlayer {
   }
 
   pause(): void {
+    this.playGen += 1;
     if (!this.playing) return;
     this.positionMs = this.currentPositionMs();
     this.playing = false;
@@ -209,6 +408,7 @@ export class WebSkyAudioPlayer {
   }
 
   stop(): void {
+    this.playGen += 1;
     this.playing = false;
     this.clearTimer();
     this.silenceActive();
@@ -225,6 +425,13 @@ export class WebSkyAudioPlayer {
   }
 
   private silenceActive(): void {
+    for (const inst of this.readyInst.values()) {
+      try {
+        inst.stop();
+      } catch {
+        // ignore
+      }
+    }
     for (const node of this.activeNodes) {
       try {
         node.stop();
@@ -248,6 +455,41 @@ export class WebSkyAudioPlayer {
     if (this.playMode === 'quick_tap') holdSec = Math.min(0.14, rawDurSec);
     else if (this.playMode === 'short_hold') holdSec = Math.min(0.45, Math.max(0.16, rawDurSec));
     else holdSec = Math.max(0.25, rawDurSec);
+
+    const wavs = this.readyWav.get(this.instrument);
+    const wavBuf = wavs ? wavs[slot] : null;
+    if (wavBuf) {
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = wavBuf;
+      const signedPitch = this.pitchLevel > 6 ? this.pitchLevel - 12 : this.pitchLevel;
+      src.playbackRate.setValueAtTime(Math.pow(2, signedPitch / 12), startAt);
+      const dur = isSustainInst || this.playMode === 'full_sustain'
+        ? Math.max(0.28, holdSec)
+        : this.playMode === 'quick_tap'
+          ? Math.min(0.24, Math.max(0.12, holdSec))
+          : Math.min(0.8, Math.max(0.25, holdSec));
+      const releaseTail = isSustainInst ? 0.22 : 0.45;
+      gain.gain.setValueAtTime(0.95, startAt);
+      gain.gain.setValueAtTime(0.95, startAt + dur);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + dur + releaseTail);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(startAt);
+      src.stop(startAt + dur + releaseTail + 0.04);
+      this.activeNodes.add(src);
+      src.onended = () => this.activeNodes.delete(src);
+      return;
+    }
+
+    const studioInst = this.readyInst.get(this.instrument);
+    if (studioInst) {
+      const sampleDur = isSustainInst || this.playMode === 'full_sustain'
+        ? Math.max(0.28, holdSec + 0.18)
+        : Math.max(0.24, Math.min(0.7, holdSec + 0.28));
+      studioInst.start({ note: midi, time: startAt, duration: sampleDur, velocity: 96 });
+      return;
+    }
 
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -299,20 +541,20 @@ export class WebSkyAudioPlayer {
       sustainLevel = peak * 0.18;
       release = 0.35;
     } else if (this.instrument === 'kalimba' || this.instrument === 'bells' || this.instrument === 'lithophone') {
-      osc.type = 'sine';
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(4200, startAt);
-      attack = 0.004;
-      peak = 0.2;
-      sustainLevel = peak * 0.15;
-      release = this.instrument === 'bells' ? 0.55 : 0.28;
-    } else {
-      // piano, grand_piano, winter_piano, bass
       osc.type = 'triangle';
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(this.instrument === 'bass' ? 850 : 2600, startAt);
-      attack = 0.008;
-      peak = 0.18;
+      filter.frequency.setValueAtTime(1900, startAt);
+      attack = 0.006;
+      peak = 0.16;
+      sustainLevel = peak * 0.2;
+      release = this.instrument === 'bells' ? 0.5 : 0.26;
+    } else {
+      // Warm fallback when offline
+      osc.type = 'triangle';
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(this.instrument === 'bass' ? 750 : 1500, startAt);
+      attack = 0.01;
+      peak = 0.16;
       sustainLevel = peak * 0.35;
       release = this.instrument === 'grand_piano' ? 0.45 : 0.28;
     }

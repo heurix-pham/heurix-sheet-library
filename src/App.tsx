@@ -30,7 +30,7 @@ import {
   saveSession,
   type AuthSession,
 } from './utils/api';
-import { WebSkyAudioPlayer } from './utils/audioPreview';
+import { mapCatalogInstrumentToPreview, WebSkyAudioPlayer } from './utils/audioPreview';
 import { triggerDownload } from './utils/download';
 import {
   loadPreviewPrefs,
@@ -39,7 +39,7 @@ import {
   type PreviewPreferences,
 } from './utils/previewSettings';
 import { detectTitleLang } from './utils/langDetect';
-import { PITCH_NAMES } from './utils/recommender';
+import { PITCH_NAMES, scoreInstruments } from './utils/recommender';
 
 const PAGE_SIZE = 72;
 
@@ -97,6 +97,10 @@ export default function App() {
   const [previewPrefs, setPreviewPrefs] = useState<PreviewPreferences>(() => loadPreviewPrefs());
   const playerRef = useRef<WebSkyAudioPlayer | null>(null);
   if (!playerRef.current) playerRef.current = new WebSkyAudioPlayer();
+
+  useEffect(() => {
+    playerRef.current?.setSession(session);
+  }, [session]);
 
   const updatePreviewPrefs = useCallback((next: PreviewPreferences) => {
     savePreviewPrefs(next);
@@ -264,7 +268,11 @@ export default function App() {
           setLoadError(lang === 'vi' ? 'Sheet này không có nốt hợp lệ để nghe thử.' : 'This sheet has no playable notes.');
           return;
         }
-        playerRef.current.setInstrument(previewPrefs.useCustom ? previewPrefs.instrument : 'piano');
+        const bestInst = scoreInstruments(entry, manifest?.instruments || [])[0]?.instrument || 'Piano';
+        const resolvedInst = previewPrefs.useCustom
+          ? previewPrefs.instrument
+          : mapCatalogInstrumentToPreview(bestInst);
+        playerRef.current.setInstrument(resolvedInst);
         playerRef.current.setPlayMode(resolveSheetPlayMode(entry, previewPrefs));
         playerRef.current.setPitchLevel(
           previewPrefs.useCustom && previewPrefs.pitchOverride !== null
@@ -273,7 +281,7 @@ export default function App() {
         );
         playerRef.current.setSpeed(previewPrefs.useCustom ? previewPrefs.speed : 1.0);
         setPlayingDurMs(durMs);
-        playerRef.current.play();
+        await playerRef.current.play();
       } catch (err) {
         setPlayingEntry(null);
         if (err instanceof Error && err.message === 'SESSION_EXPIRED') {
@@ -283,7 +291,7 @@ export default function App() {
         }
       }
     },
-    [session, playingEntry, previewPrefs, lang, handleLogout],
+    [session, playingEntry, previewPrefs, manifest, lang, handleLogout],
   );
 
   const handleDownloadOne = useCallback(
@@ -359,7 +367,7 @@ export default function App() {
     );
   }
 
-  const quickInstNames = ['Piano', 'Harp', 'Guitar', 'Lute', 'Flute', 'Bass', 'Handpan', 'Bells'];
+  const quickInstNames = ['Violin', 'Piano', 'Harp', 'Guitar', 'Flute', 'Handpan', 'Cello', 'Bells'];
 
   const renderFilterControls = () => (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
