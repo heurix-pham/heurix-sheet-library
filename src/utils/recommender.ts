@@ -45,7 +45,7 @@ export function suggestPlayMode(entry: IndexEntry): 'Quick Tap' | 'Short Hold' |
 }
 
 export function scoreInstruments(entry: IndexEntry, allInstruments: string[]): InstrumentRecommendation[] {
-  const { nps, mp: maxP, ap: avgP, lil, sus, i: mask } = entry;
+  const { nps, mp: maxP, ap: avgP, lil, sus, d: durSec, i: mask } = entry;
   const out: InstrumentRecommendation[] = [];
 
   const hasInstBit = (name: string) => {
@@ -65,7 +65,7 @@ export function scoreInstruments(entry: IndexEntry, allInstruments: string[]): I
   const isFastArp = nps >= 6.5 && avgP <= 2.3 && (sus === undefined || sus < 0.25);
   const hasSustain = sus !== undefined && sus >= 0.2;
 
-  // 1. Keys & Plucked (Piano / Grand Piano / Harp) — no longer artificially dominating sparse/sustain songs
+  // 1. Keys & Plucked
   add(
     'Harp',
     82 + (isFastArp ? 13 : 0) + (avgP >= 1.5 && avgP <= 2.6 ? 5 : 0) - (hasSustain ? 10 : 0) - (isSparseSolo ? 4 : 0),
@@ -80,12 +80,12 @@ export function scoreInstruments(entry: IndexEntry, allInstruments: string[]): I
   );
   add(
     'Grand_Piano',
-    81 + (isDenseChord ? 14 : 0) + (hasSustain && avgP >= 1.8 ? 5 : 0) - (isSparseSolo ? 6 : 0) - (nps > 15 ? 10 : 0),
+    80 + (isDenseChord ? 13 : 0) + (durSec >= 60 ? 2 : 0) + (hasSustain && avgP >= 1.8 ? 5 : 0) - (isSparseSolo ? 6 : 0) - (nps > 15 ? 10 : 0),
     'Short Hold',
     'Cộng hưởng sâu, hợp solo & ballad nhiều bè',
   );
 
-  // 2. Warm Plucked & Acoustic
+  // 2. Warm Plucked & Acoustic (C3-C5 respects LIL)
   const guitarScore =
     84 + (avgP >= 1.4 && avgP <= 2.6 && lil < 0.25 ? 8 : 0) - Math.max(0, (avgP - 3.0) * 12) - lil * 18 - Math.max(0, (nps - 14) * 4);
   add('Guitar', guitarScore, 'Short Hold', 'Âm ấm (C3-C5), hợp đệm hát');
@@ -96,7 +96,12 @@ export function scoreInstruments(entry: IndexEntry, allInstruments: string[]): I
     'Quick Tap',
     'Âm trong trẻo, hợp nhạc nhẹ',
   );
-  add('Ukulele', 81 + (nps >= 3 && nps <= 9 && avgP <= 2.2 ? 7 : 0) - Math.max(0, (avgP - 2.3) * 15) - Math.max(0, (nps - 11) * 4), 'Quick Tap', 'Acoustic nhẹ nhàng');
+  add(
+    'Ukulele',
+    81 + (nps >= 3 && nps <= 9 && avgP <= 2.2 ? 7 : 0) - lil * 12 - Math.max(0, (avgP - 2.3) * 15) - Math.max(0, (nps - 11) * 4),
+    'Quick Tap',
+    'Âm C3-C5 nhẹ nhàng, hợp acoustic',
+  );
   add(
     'Electric_Guitar',
     80 + (hasSustain ? 16 : 0) + (nps >= 4 && nps <= 11 ? 4 : 0) - Math.max(0, (nps - 13) * 4),
@@ -104,28 +109,40 @@ export function scoreInstruments(entry: IndexEntry, allInstruments: string[]): I
     'Hợp nốt ngân dài, rock/pop',
   );
 
-  // 3. High Register
-  add('Winter_Piano', 81 + (isFastArp ? 7 : 0) + (avgP <= 2.0 ? 4 : 0) - Math.max(0, (nps - 14) * 4), 'Short Hold', 'Quãng cao sáng (C5-C7)');
-  add('Lithophone', 80 + (sus !== undefined && sus < 0.12 ? 9 : 0) + (isFastArp ? 5 : 0) - Math.max(0, (nps - 15) * 4), 'Quick Tap', 'Âm gõ sáng (C5-C7), hợp staccato');
+  // 3. High Register (C5-C7)
+  add(
+    'Winter_Piano',
+    81 + (isFastArp ? 6 : 0) + (avgP <= 1.8 ? 5 : 0) - Math.max(0, (avgP - 2.4) * 10) - Math.max(0, (nps - 14) * 4),
+    'Short Hold',
+    'Quãng cao sáng (C5-C7), tránh hợp âm quá dày',
+  );
+  add(
+    'Lithophone',
+    80 + (sus !== undefined && sus < 0.12 ? 9 : 0) + (isFastArp ? 5 : 0) - Math.max(0, (nps - 15) * 4),
+    'Quick Tap',
+    'Âm gõ sáng (C5-C7), hợp staccato',
+  );
 
   // 4. Bowed & Wind (Excel on solo/duet melodies & sustain)
-  const soloWindBonus = (hasSustain ? 15 : isSparseSolo ? 13 : 0);
+  const soloWindBonus = hasSustain ? 15 : isSparseSolo ? 13 : 0;
   add('Violin', 81 + soloWindBonus - Math.max(0, (maxP - 2) * 18) - Math.max(0, (nps - 9) * 5), 'Full Sustain', 'Kéo vĩ ngân mượt, hợp giai điệu');
   const fluteScore = 80 + soloWindBonus + (maxP === 1 ? 4 : 0) - Math.max(0, (maxP - 2) * 20) - Math.max(0, (nps - 8) * 6);
   add('Flute', fluteScore, 'Full Sustain', 'Thổi hơi ngân êm, giai điệu đơn âm');
-  add('Pan_Flute', fluteScore - 1, 'Full Sustain', 'Sáo hơi mộc mạc, hợp nhạc thư giãn');
+  add('Vessel_Flute', fluteScore + (nps <= 5 ? 2 : -3), 'Full Sustain', 'Ocarina ấm áp, hợp nhạc chậm vừa');
+  add('Pan_Flute', fluteScore + (nps <= 4.2 ? 1 : -2), 'Full Sustain', 'Sáo hơi mộc mạc, hợp nhạc thư giãn');
   add('Harmonica', fluteScore - 2, 'Full Sustain', 'Ballad nhẹ, ít hợp âm');
   const saxScore = 79 + soloWindBonus + (maxP === 1 ? 5 : 0) - Math.max(0, (maxP - 1) * 24) - Math.max(0, (nps - 7) * 6);
   add('Saxophone', saxScore, 'Full Sustain', 'Solo đơn âm ngân dài, jazz/ballad');
-  add('Horn', saxScore - 2 - lil * 20, 'Full Sustain', 'Kèn trầm ấm, đơn âm chậm');
+  add('Bugle', 78 + (maxP <= 2 && nps <= 7 ? 10 : 0) - Math.max(0, (maxP - 2) * 22) - Math.max(0, (nps - 8) * 6), 'Full Sustain', 'Kèn đồng vang rõ, hợp đơn/song âm');
+  add('Horn', saxScore - 2 - lil * 20, 'Full Sustain', 'Kèn trầm ấm (C2-C4), đơn âm chậm');
 
-  // 5. Bass Register
+  // 5. Bass Register (C2-C4 respects LIL)
   const bassScore = 78 + (lil < 0.15 && maxP <= 2 ? 9 : 0) - lil * 40 - Math.max(0, (maxP - 2) * 20) - Math.max(0, (nps - 6.5) * 8);
   add('Cello', bassScore + (hasSustain ? 11 : isSparseSolo ? 5 : 0), 'Full Sustain', 'Bè trầm ngân sâu (C2-C4)');
   add('Bass', bassScore, 'Short Hold', 'Bè trầm nền (Open Voicing)');
   add('Contrabass', bassScore + (hasSustain ? 8 : 2), 'Full Sustain', 'Bè trầm giao hưởng sâu lắng');
 
-  // 6. Special 8-key instruments (prioritize strongly when sheet actually fits 8-key scale!)
+  // 6. Special 8-key instruments (D3-C5 pentatonic / low)
   if (hasInstBit('Handpan')) {
     add('Handpan', 93 + (maxP <= 2 ? 4 : 0) - Math.max(0, (maxP - 2) * 15), 'Quick Tap', 'Khớp thang 8 phím ngũ cung');
   }
