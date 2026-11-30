@@ -7,6 +7,16 @@ export interface AuthSession {
 }
 
 const SESSION_KEY = 'heurix_sheet_library_session_v1';
+const DEVICE_KEY = 'heurix_device_id_v1';
+
+export function getOrCreateDeviceId(): string {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id) {
+    id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_KEY, id);
+  }
+  return id;
+}
 
 export function loadSavedSession(): AuthSession | null {
   try {
@@ -27,7 +37,7 @@ export async function loginWorker(baseUrl: string, username: string, password: s
   const res = await fetch(`${cleanBase}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: username.trim(), password }),
+    body: JSON.stringify({ username: username.trim(), password, deviceId: getOrCreateDeviceId() }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

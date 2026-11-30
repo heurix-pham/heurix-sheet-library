@@ -119,6 +119,12 @@ export const LoginScreen: React.FC<Props> = ({ lang, onSuccess }) => {
               ? lang === 'vi' ? 'Đang xác thực...' : 'Signing in...'
               : lang === 'vi' ? 'Đăng nhập vào Kho Sheet' : 'Sign In'}
           </button>
+
+          <p className="text-[11px] text-center text-[#6272A4] pt-1">
+            {lang === 'vi'
+              ? 'Hệ thống ghi nhận IP và ID thiết bị khi truy cập để bảo vệ bản quyền.'
+              : 'IP address and device ID are logged on login for copyright protection.'}
+          </p>
         </form>
       </div>
     </div>
