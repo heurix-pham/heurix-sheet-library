@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, MapPin, Pause, Play, Sparkles, Volume2, X } from 'lucide-react';
+import { Check, Copy, Download, MapPin, Pause, Play, Sparkles, Volume2, X } from 'lucide-react';
 import type { IndexEntry, SkySheetDoc } from '../types';
 import { fetchSheetDoc, type AuthSession } from '../utils/api';
 import {
@@ -27,7 +27,7 @@ interface Props {
   onUpdatePrefs: (next: PreviewPreferences) => void;
   lang: 'vi' | 'en';
   onClose: () => void;
-  onDownload: (entry: IndexEntry, rawText?: string) => void;
+  onDownload: (entry: IndexEntry, rawText?: string, filenameOverride?: string) => void;
 }
 
 export const SheetDetailModal: React.FC<Props> = ({
@@ -53,6 +53,7 @@ export const SheetDetailModal: React.FC<Props> = ({
   const [posMs, setPosMs] = useState(0);
   const [totalMs, setTotalMs] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,7 +102,32 @@ export const SheetDetailModal: React.FC<Props> = ({
               {getKeyDisplay(entry.k)} · {suggestPlayMode(entry)} · {entry.n} notes · {entry.nps} NPS
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {rawText && (
+              <button
+                onClick={() => {
+                  void navigator.clipboard.writeText(rawText);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1800);
+                }}
+                className="px-3 py-2 rounded-xl border border-[#44475A] bg-[#21222C] hover:border-[#8BE9FD] text-xs font-medium text-[#8BE9FD] flex items-center gap-1.5 cursor-pointer"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-[#50FA7B]" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? (lang === 'vi' ? 'Đã copy' : 'Copied') : 'Copy'}
+              </button>
+            )}
+            {doc && pitchLevel !== entry.k && (
+              <button
+                onClick={() => {
+                  const modified = JSON.stringify({ ...doc, pitchLevel });
+                  onDownload(entry, modified, `${entry.t} (${PITCH_NAMES[pitchLevel]}).txt`);
+                }}
+                className="px-3 py-2 rounded-xl bg-[#BD93F9] hover:bg-[#CAA9FA] text-xs font-bold text-[#282A36] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {lang === 'vi' ? `Tải .txt (${PITCH_NAMES[pitchLevel]})` : `Save (${PITCH_NAMES[pitchLevel]})`}
+              </button>
+            )}
             <button
               onClick={() => onDownload(entry, rawText)}
               className="px-3.5 py-2 rounded-xl bg-[#50FA7B] hover:bg-[#69FF94] text-xs font-bold text-[#282A36] flex items-center gap-1.5 cursor-pointer"

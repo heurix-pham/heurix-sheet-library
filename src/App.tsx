@@ -29,6 +29,7 @@ import {
   type AuthSession,
 } from './utils/api';
 import { WebSkyAudioPlayer } from './utils/audioPreview';
+import { triggerDownload } from './utils/download';
 import {
   loadPreviewPrefs,
   resolveSheetPlayMode,
@@ -69,6 +70,7 @@ export default function App() {
 
   const [selectedMap, setSelectedMap] = useState<Map<string, IndexEntry>>(new Map());
   const [zipping, setZipping] = useState(false);
+  const [zipProgress, setZipProgress] = useState('');
 
   const [detailEntry, setDetailEntry] = useState<IndexEntry | null>(null);
   const [playingEntry, setPlayingEntry] = useState<IndexEntry | null>(null);
@@ -237,49 +239,65 @@ export default function App() {
   );
 
   const handleDownloadOne = useCallback(
-    async (entry: IndexEntry, preloadedRaw?: string) => {
+    async (entry: IndexEntry, preloadedRaw?: string, filenameOverride?: string) => {
       if (!session) return;
       const raw = preloadedRaw || (await fetchSheetRawText(session, entry.p));
       const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${entry.t}.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
+      triggerDownload(blob, filenameOverride || `${entry.t}.txt`);
     },
     [session],
   );
 
-  const handleDownloadZip = useCallback(async () => {
-    if (!session || selectedMap.size === 0 || zipping) return;
-    setZipping(true);
-    try {
-      const items = Array.from(selectedMap.values()).slice(0, 500);
-      const zipInput: Record<string, Uint8Array> = {};
-      const usedNames = new Set<string>();
-      for (const item of items) {
-        const raw = await fetchSheetRawText(session, item.p);
-        let fname = `${item.t}.txt`;
-        let idx = 2;
-        while (usedNames.has(fname.toLowerCase())) {
-          fname = `${item.t} (${idx++}).txt`;
+  const downloadItemsAsZip = useCallback(
+    async (itemsToPack: IndexEntry[], zipNamePrefix: string) => {
+      if (!session || itemsToPack.length === 0 || zipping) return;
+      setZipping(true);
+      setZipProgress(`0/${itemsToPack.length}`);
+      try {
+        const zipInput: Record<string, Uint8Array> = {};
+        const usedNames = new Set<string>();
+        for (let i = 0; i < itemsToPack.length; i++) {
+          const item = itemsToPack[i];
+          const raw = await fetchSheetRawText(session, item.p);
+          let fname = `${item.t}.txt`;
+          let idx = 2;
+          while (usedNames.has(fname.toLowerCase())) {
+            fname = `${item.t} (${idx++}).txt`;
+          }
+          usedNames.add(fname.toLowerCase());
+          zipInput[fname] = strToU8(raw);
+          if ((i + 1) % 10 === 0 || i + 1 === itemsToPack.length) {
+            setZipProgress(`${i + 1}/${itemsToPack.length}`);
+          }
         }
-        usedNames.add(fname.toLowerCase());
-        zipInput[fname] = strToU8(raw);
+        const zipped = zipSync(zipInput, { level: 6 });
+        const blob = new Blob([new Uint8Array(zipped)], { type: 'application/zip' });
+        triggerDownload(blob, `${zipNamePrefix}_${itemsToPack.length}.zip`);
+      } finally {
+        setZipping(false);
+        setZipProgress('');
       }
-      const zipped = zipSync(zipInput, { level: 6 });
-      const blob = new Blob([new Uint8Array(zipped)], { type: 'application/zip' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `heurix_sky_sheets_${items.length}.zip`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } finally {
-      setZipping(false);
-    }
-  }, [session, selectedMap, zipping]);
+    },
+    [session, zipping],
+  );
+
+  const handleDownloadZip = useCallback(async () => {
+    const items = Array.from(selectedMap.values()).slice(0, 500);
+    await downloadItemsAsZip(items, 'heurix_sky_sheets');
+  }, [selectedMap, downloadItemsAsZip]);
+
+  const handleSelectPage = useCallback(() => {
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      for (const item of pageItems) next.set(item.h, item);
+      return next;
+    });
+  }, [pageItems]);
+
+  const handleDownloadFilteredTop = useCallback(async () => {
+    const items = filtered.slice(0, 100);
+    await downloadItemsAsZip(items, 'heurix_filtered_sheets');
+  }, [filtered, downloadItemsAsZip]);
 
   if (!session) {
     return (
@@ -563,6 +581,37 @@ export default function App() {
           </div>
         )}
 
+        {/* Batch action toolbar */}
+        {pageItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#44475A] bg-[#21222C]/80 px-3 py-2">
+            <span className="text-xs text-[#6272A4]">
+              {lang === 'vi'
+                ? `Hiển thị ${pageItems.length} / ${filtered.length.toLocaleString()} bài`
+                : `Showing ${pageItems.length} / ${filtered.length.toLocaleString()}`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleSelectPage}
+                className="px-3 py-1.5 rounded-lg border border-[#44475A] bg-[#282A36] hover:border-[#BD93F9] text-xs text-[#F8F8F2] cursor-pointer"
+              >
+                {lang === 'vi' ? `Chọn trang (${pageItems.length})` : `Select page (${pageItems.length})`}
+              </button>
+              <button
+                disabled={zipping}
+                onClick={() => void handleDownloadFilteredTop()}
+                className="px-3 py-1.5 rounded-lg border border-[#50FA7B]/40 bg-[#50FA7B]/15 hover:bg-[#50FA7B]/25 disabled:opacity-50 text-xs font-medium text-[#50FA7B] flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {zipping && zipProgress
+                  ? `${zipProgress}`
+                  : lang === 'vi'
+                    ? `Tải nhanh ${Math.min(100, filtered.length)} bài (.zip)`
+                    : `Download top ${Math.min(100, filtered.length)} (.zip)`}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
           {pageItems.map((entry) => (
@@ -675,7 +724,7 @@ export default function App() {
           onUpdatePrefs={updatePreviewPrefs}
           lang={lang}
           onClose={() => setDetailEntry(null)}
-          onDownload={(e, raw) => void handleDownloadOne(e, raw)}
+          onDownload={(e, raw, fname) => void handleDownloadOne(e, raw, fname)}
         />
       )}
     </div>
