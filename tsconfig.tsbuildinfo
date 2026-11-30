@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/LoginScreen.tsx","./src/components/SheetCard.tsx","./src/components/SheetDetailModal.tsx","./src/utils/api.ts","./src/utils/audioPreview.ts","./src/utils/langDetect.ts","./src/utils/previewSettings.ts","./src/utils/recommender.ts"],"version":"5.9.3"}
