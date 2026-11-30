@@ -165,6 +165,35 @@ interface PlayableInstrument {
 
 const SKY_NATIVE_WAV_INSTRUMENTS = new Set<PreviewInstrument>(['piano', 'harp', 'guitar', 'flute', 'violin']);
 
+type NativeFamily = 'piano' | 'harp' | 'guitar' | 'flute' | 'violin';
+
+const FAMILY_WAV_FALLBACK: Record<PreviewInstrument, { family: NativeFamily; semitones: number; lowpassHz?: number }> = {
+  piano: { family: 'piano', semitones: 0 },
+  grand_piano: { family: 'piano', semitones: 0 },
+  winter_piano: { family: 'piano', semitones: 12 },
+  lithophone: { family: 'piano', semitones: 12, lowpassHz: 3200 },
+  harp: { family: 'harp', semitones: 0 },
+  kalimba: { family: 'harp', semitones: 0, lowpassHz: 2600 },
+  lute: { family: 'harp', semitones: -5 },
+  handpan: { family: 'harp', semitones: -5, lowpassHz: 1800 },
+  bells: { family: 'harp', semitones: 12 },
+  guitar: { family: 'guitar', semitones: 0 },
+  ukulele: { family: 'guitar', semitones: 5 },
+  electric_guitar: { family: 'guitar', semitones: 0 },
+  bass: { family: 'guitar', semitones: -12, lowpassHz: 650 },
+  contrabass: { family: 'violin', semitones: -12, lowpassHz: 600 },
+  violin: { family: 'violin', semitones: 0 },
+  cello: { family: 'violin', semitones: -12, lowpassHz: 900 },
+  flute: { family: 'flute', semitones: 0 },
+  pan_flute: { family: 'flute', semitones: 0, lowpassHz: 2200 },
+  vessel_flute: { family: 'flute', semitones: -5, lowpassHz: 1800 },
+  harmonica: { family: 'flute', semitones: 0 },
+  saxophone: { family: 'flute', semitones: -5, lowpassHz: 2000 },
+  bugle: { family: 'flute', semitones: 0 },
+  horn: { family: 'flute', semitones: -12, lowpassHz: 1100 },
+  aurora_voice: { family: 'flute', semitones: 0, lowpassHz: 2400 },
+};
+
 export interface AudioAuthSession {
   baseUrl: string;
   token: string;
@@ -235,20 +264,20 @@ export class WebSkyAudioPlayer {
     return { durationMs: this.totalDurationMs, pitchLevel: this.pitchLevel };
   }
 
-  private ensureSkyWavInstrument(inst: PreviewInstrument): Promise<Array<AudioBuffer | null> | null> {
+  private ensureSkyWavFamily(family: NativeFamily): Promise<Array<AudioBuffer | null> | null> {
     const ctx = this.ctx;
     const sess = this.session;
-    if (!ctx || !sess || !SKY_NATIVE_WAV_INSTRUMENTS.has(inst)) return Promise.resolve(null);
-    const cached = this.readyWav.get(inst);
+    if (!ctx || !sess) return Promise.resolve(null);
+    const cached = this.readyWav.get(family);
     if (cached) return Promise.resolve(cached);
-    const existing = this.loadingWav.get(inst);
+    const existing = this.loadingWav.get(family);
     if (existing) return existing;
 
     const promise = (async () => {
       try {
         const buffers = await Promise.all(
           Array.from({ length: 15 }, async (_, slot) => {
-            const res = await fetch(`${sess.baseUrl}/files/instruments/${inst}/${slot}.wav`, {
+            const res = await fetch(`${sess.baseUrl}/files/instruments/${family}/${slot}.wav`, {
               headers: { Authorization: `Bearer ${sess.token}` },
             });
             if (!res.ok) return null;
@@ -257,7 +286,7 @@ export class WebSkyAudioPlayer {
           }),
         );
         if (buffers.some(Boolean)) {
-          this.readyWav.set(inst, buffers);
+          this.readyWav.set(family, buffers);
           return buffers;
         }
         return null;
@@ -265,7 +294,7 @@ export class WebSkyAudioPlayer {
         return null;
       }
     })();
-    this.loadingWav.set(inst, promise);
+    this.loadingWav.set(family, promise);
     return promise;
   }
 
@@ -309,9 +338,9 @@ export class WebSkyAudioPlayer {
 
   setInstrument(inst: PreviewInstrument): void {
     this.instrument = inst;
-    if (SKY_NATIVE_WAV_INSTRUMENTS.has(inst) && this.session) {
-      void this.ensureSkyWavInstrument(inst);
-    } else {
+    const fam = FAMILY_WAV_FALLBACK[inst].family;
+    if (this.session) void this.ensureSkyWavFamily(fam);
+    if (!SKY_NATIVE_WAV_INSTRUMENTS.has(inst)) {
       void this.ensureStudioInstrument(inst);
     }
   }
@@ -340,9 +369,9 @@ export class WebSkyAudioPlayer {
   warmup(): void {
     if (!this.ctx) this.ctx = new AudioContext();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
-    if (SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument) && this.session) {
-      void this.ensureSkyWavInstrument(this.instrument);
-    } else {
+    const fam = FAMILY_WAV_FALLBACK[this.instrument].family;
+    if (this.session) void this.ensureSkyWavFamily(fam);
+    if (!SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument)) {
       void this.ensureStudioInstrument(this.instrument);
     }
   }
@@ -351,25 +380,24 @@ export class WebSkyAudioPlayer {
     if (!this.notes.length || this.playing) return;
     this.warmup();
     const myGen = ++this.playGen;
+    const fam = FAMILY_WAV_FALLBACK[this.instrument].family;
     if (SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument) && this.session) {
-      if (!this.readyWav.has(this.instrument)) {
-        const wavs = await Promise.race([
-          this.ensureSkyWavInstrument(this.instrument),
+      if (!this.readyWav.has(fam)) {
+        await Promise.race([
+          this.ensureSkyWavFamily(fam),
           new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10000)),
         ]);
-        if (myGen !== this.playGen) return;
-        if (!wavs && !this.readyInst.has(this.instrument)) {
-          await Promise.race([
-            this.ensureStudioInstrument(this.instrument),
-            new Promise((resolve) => window.setTimeout(resolve, 10000)),
-          ]);
-        }
       }
-    } else if (!this.readyInst.has(this.instrument)) {
-      await Promise.race([
-        this.ensureStudioInstrument(this.instrument),
-        new Promise((resolve) => window.setTimeout(resolve, 15000)),
-      ]);
+    } else {
+      // Load fast R2 family WAVs in parallel as instant zero-tintin guarantee, and give studio sampler up to 3.5s
+      const wavPromise = this.session ? this.ensureSkyWavFamily(fam) : Promise.resolve(null);
+      const studioPromise = !this.readyInst.has(this.instrument)
+        ? Promise.race([
+            this.ensureStudioInstrument(this.instrument),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3500)),
+          ])
+        : Promise.resolve(this.readyInst.get(this.instrument) ?? null);
+      await Promise.all([wavPromise, studioPromise]);
     }
     if (myGen !== this.playGen) return;
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -456,14 +484,30 @@ export class WebSkyAudioPlayer {
     else if (this.playMode === 'short_hold') holdSec = Math.min(0.45, Math.max(0.16, rawDurSec));
     else holdSec = Math.max(0.25, rawDurSec);
 
-    const wavs = this.readyWav.get(this.instrument);
+    const isNativeExact = SKY_NATIVE_WAV_INSTRUMENTS.has(this.instrument);
+    const famSpec = FAMILY_WAV_FALLBACK[this.instrument];
+    const studioInst = this.readyInst.get(this.instrument);
+
+    // 1. Exact native Sky WAV for core 5 instruments (piano, harp, guitar, flute, violin)
+    // 2. Studio sample for extended instruments when loaded
+    // 3. Family Sky WAV fallback (never falls back to tinny oscillator when WAVs are available!)
+    if (!isNativeExact && studioInst) {
+      const sampleDur = isSustainInst || this.playMode === 'full_sustain'
+        ? Math.max(0.28, holdSec + 0.18)
+        : Math.max(0.24, Math.min(0.7, holdSec + 0.28));
+      studioInst.start({ note: midi, time: startAt, duration: sampleDur, velocity: 96 });
+      return;
+    }
+
+    const wavs = this.readyWav.get(famSpec.family);
     const wavBuf = wavs ? wavs[slot] : null;
     if (wavBuf) {
       const src = ctx.createBufferSource();
       const gain = ctx.createGain();
       src.buffer = wavBuf;
       const signedPitch = this.pitchLevel > 6 ? this.pitchLevel - 12 : this.pitchLevel;
-      src.playbackRate.setValueAtTime(Math.pow(2, signedPitch / 12), startAt);
+      const totalSemis = signedPitch + (isNativeExact ? 0 : famSpec.semitones);
+      src.playbackRate.setValueAtTime(Math.pow(2, totalSemis / 12), startAt);
       const dur = isSustainInst || this.playMode === 'full_sustain'
         ? Math.max(0.28, holdSec)
         : this.playMode === 'quick_tap'
@@ -474,20 +518,19 @@ export class WebSkyAudioPlayer {
       gain.gain.setValueAtTime(0.95, startAt + dur);
       gain.gain.exponentialRampToValueAtTime(0.001, startAt + dur + releaseTail);
       src.connect(gain);
-      gain.connect(ctx.destination);
+      if (famSpec.lowpassHz) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(famSpec.lowpassHz, startAt);
+        gain.connect(lp);
+        lp.connect(ctx.destination);
+      } else {
+        gain.connect(ctx.destination);
+      }
       src.start(startAt);
       src.stop(startAt + dur + releaseTail + 0.04);
       this.activeNodes.add(src);
       src.onended = () => this.activeNodes.delete(src);
-      return;
-    }
-
-    const studioInst = this.readyInst.get(this.instrument);
-    if (studioInst) {
-      const sampleDur = isSustainInst || this.playMode === 'full_sustain'
-        ? Math.max(0.28, holdSec + 0.18)
-        : Math.max(0.24, Math.min(0.7, holdSec + 0.28));
-      studioInst.start({ note: midi, time: startAt, duration: sampleDur, velocity: 96 });
       return;
     }
 
