@@ -6,6 +6,8 @@ import {
   Download,
   Filter,
   Globe,
+  LayoutGrid,
+  List,
   LogOut,
   Music2,
   Package,
@@ -39,7 +41,7 @@ import {
 import { detectTitleLang } from './utils/langDetect';
 import { PITCH_NAMES } from './utils/recommender';
 
-const PAGE_SIZE = 48;
+const PAGE_SIZE = 72;
 
 const DEFAULT_FILTERS: FilterState = {
   query: '',
@@ -67,6 +69,22 @@ export default function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [page, setPage] = useState(0);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem('heurix_view_mode_v1') === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+
+  const handleSetViewMode = useCallback((mode: 'grid' | 'list') => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('heurix_view_mode_v1', mode);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const [selectedMap, setSelectedMap] = useState<Map<string, IndexEntry>>(new Map());
   const [zipping, setZipping] = useState(false);
@@ -197,6 +215,23 @@ export default function App() {
     return c;
   }, [filters]);
 
+  const instrumentCounts = useMemo(() => {
+    const len = manifest?.instruments.length ?? 0;
+    const counts = new Array<number>(len).fill(0);
+    for (let i = 0; i < entries.length; i++) {
+      const m = entries[i].i;
+      for (let bit = 0; bit < len; bit++) {
+        if (m & (1 << bit)) counts[bit] += 1;
+      }
+    }
+    return counts;
+  }, [entries, manifest]);
+
+  const availableInstrumentCount = useMemo(
+    () => instrumentCounts.filter((c) => c > 0).length,
+    [instrumentCounts],
+  );
+
   const handleToggleSelect = useCallback((entry: IndexEntry) => {
     setSelectedMap((prev) => {
       const next = new Map(prev);
@@ -214,13 +249,21 @@ export default function App() {
         setPlayingEntry(null);
         return;
       }
+      playerRef.current.warmup();
       setPlayingEntry(entry);
       try {
         const { doc } = await fetchSheetDoc(session, entry.p);
+        let durMs = 0;
         const loaded = playerRef.current.load(doc, (pos, active) => {
           setPlayingPosMs(pos);
-          if (!active && pos >= loaded.durationMs) setPlayingEntry(null);
+          if (!active && durMs > 0 && pos >= durMs) setPlayingEntry(null);
         });
+        durMs = loaded.durationMs;
+        if (durMs <= 0) {
+          setPlayingEntry(null);
+          setLoadError(lang === 'vi' ? 'Sheet này không có nốt hợp lệ để nghe thử.' : 'This sheet has no playable notes.');
+          return;
+        }
         playerRef.current.setInstrument(previewPrefs.useCustom ? previewPrefs.instrument : 'piano');
         playerRef.current.setPlayMode(resolveSheetPlayMode(entry, previewPrefs));
         playerRef.current.setPitchLevel(
@@ -229,13 +272,18 @@ export default function App() {
             : loaded.pitchLevel,
         );
         playerRef.current.setSpeed(previewPrefs.useCustom ? previewPrefs.speed : 1.0);
-        setPlayingDurMs(loaded.durationMs);
+        setPlayingDurMs(durMs);
         playerRef.current.play();
-      } catch {
+      } catch (err) {
         setPlayingEntry(null);
+        if (err instanceof Error && err.message === 'SESSION_EXPIRED') {
+          handleLogout();
+        } else {
+          setLoadError(err instanceof Error ? err.message : 'Preview failed');
+        }
       }
     },
-    [session, playingEntry],
+    [session, playingEntry, previewPrefs, lang, handleLogout],
   );
 
   const handleDownloadOne = useCallback(
@@ -311,7 +359,7 @@ export default function App() {
     );
   }
 
-  const quickInstNames = ['Violin', 'Piano', 'Harp', 'Guitar', 'Flute', 'Handpan', 'Cello', 'Bells'];
+  const quickInstNames = ['Piano', 'Harp', 'Guitar', 'Lute', 'Flute', 'Bass', 'Handpan', 'Bells'];
 
   const renderFilterControls = () => (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -333,12 +381,20 @@ export default function App() {
         }
         className="min-h-[44px] rounded-xl border border-[#44475A] bg-[#21222C] px-3 text-sm text-[#F8F8F2]"
       >
-        <option value="">{lang === 'vi' ? '🎵 Nhạc cụ: Tất cả (24)' : '🎵 Instrument: All (24)'}</option>
-        {(manifest?.instruments || []).map((inst, idx) => (
-          <option key={inst} value={idx}>
-            {inst.replace(/_/g, ' ')}
-          </option>
-        ))}
+        <option value="">
+          {lang === 'vi'
+            ? `🎵 Nhạc cụ: Tất cả (${availableInstrumentCount})`
+            : `🎵 Instrument: All (${availableInstrumentCount})`}
+        </option>
+        {(manifest?.instruments || []).map((inst, idx) => {
+          const cnt = instrumentCounts[idx] ?? 0;
+          if (cnt === 0) return null;
+          return (
+            <option key={inst} value={idx}>
+              {inst.replace(/_/g, ' ')} ({cnt.toLocaleString()})
+            </option>
+          );
+        })}
       </select>
 
       <select
@@ -520,7 +576,7 @@ export default function App() {
             </button>
             {quickInstNames.map((name) => {
               const idx = manifest?.instruments.indexOf(name) ?? -1;
-              if (idx < 0) return null;
+              if (idx < 0 || (instrumentCounts[idx] ?? 0) === 0) return null;
               const active = filters.instrumentIdx === idx;
               return (
                 <button
@@ -569,7 +625,7 @@ export default function App() {
         )}
       </header>
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+      <main className="max-w-7xl mx-auto px-2 sm:px-6 py-2.5 sm:py-4 space-y-2.5 sm:space-y-4">
         {loadingStatus && (
           <div className="rounded-xl border border-[#BD93F9]/40 bg-[#343746] px-4 py-2 text-xs text-[#BD93F9]">
             {loadingStatus}
@@ -581,39 +637,72 @@ export default function App() {
           </div>
         )}
 
-        {/* Batch action toolbar */}
+        {/* Batch action toolbar + View Mode Switcher */}
         {pageItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#44475A] bg-[#21222C]/80 px-3 py-2">
-            <span className="text-xs text-[#6272A4]">
-              {lang === 'vi'
-                ? `Hiển thị ${pageItems.length} / ${filtered.length.toLocaleString()} bài`
-                : `Showing ${pageItems.length} / ${filtered.length.toLocaleString()}`}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#44475A] bg-[#21222C]/80 px-2.5 sm:px-3 py-2">
             <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-lg border border-[#44475A] bg-[#282A36] p-0.5">
+                <button
+                  onClick={() => handleSetViewMode('grid')}
+                  title={lang === 'vi' ? 'Lưới 2 cột' : '2-column grid'}
+                  className={`px-2 py-1 rounded-md text-xs flex items-center gap-1 cursor-pointer transition ${
+                    viewMode === 'grid'
+                      ? 'bg-[#BD93F9] text-[#282A36] font-bold'
+                      : 'text-[#6272A4] hover:text-[#F8F8F2]'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span className="hidden xs:inline">2</span>
+                </button>
+                <button
+                  onClick={() => handleSetViewMode('list')}
+                  title={lang === 'vi' ? 'Danh sách gọn' : 'Compact list'}
+                  className={`px-2 py-1 rounded-md text-xs flex items-center gap-1 cursor-pointer transition ${
+                    viewMode === 'list'
+                      ? 'bg-[#BD93F9] text-[#282A36] font-bold'
+                      : 'text-[#6272A4] hover:text-[#F8F8F2]'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <span className="text-[11px] sm:text-xs text-[#6272A4]">
+                {lang === 'vi'
+                  ? `${pageItems.length} / ${filtered.length.toLocaleString()} bài`
+                  : `${pageItems.length} / ${filtered.length.toLocaleString()}`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 onClick={handleSelectPage}
-                className="px-3 py-1.5 rounded-lg border border-[#44475A] bg-[#282A36] hover:border-[#BD93F9] text-xs text-[#F8F8F2] cursor-pointer"
+                className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-[#44475A] bg-[#282A36] hover:border-[#BD93F9] text-[11px] sm:text-xs text-[#F8F8F2] cursor-pointer"
               >
-                {lang === 'vi' ? `Chọn trang (${pageItems.length})` : `Select page (${pageItems.length})`}
+                {lang === 'vi' ? `Chọn (${pageItems.length})` : `Select (${pageItems.length})`}
               </button>
               <button
                 disabled={zipping}
                 onClick={() => void handleDownloadFilteredTop()}
-                className="px-3 py-1.5 rounded-lg border border-[#50FA7B]/40 bg-[#50FA7B]/15 hover:bg-[#50FA7B]/25 disabled:opacity-50 text-xs font-medium text-[#50FA7B] flex items-center gap-1 cursor-pointer"
+                className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-[#50FA7B]/40 bg-[#50FA7B]/15 hover:bg-[#50FA7B]/25 disabled:opacity-50 text-[11px] sm:text-xs font-medium text-[#50FA7B] flex items-center gap-1 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 {zipping && zipProgress
                   ? `${zipProgress}`
                   : lang === 'vi'
-                    ? `Tải nhanh ${Math.min(100, filtered.length)} bài (.zip)`
-                    : `Download top ${Math.min(100, filtered.length)} (.zip)`}
+                    ? `ZIP (${Math.min(100, filtered.length)})`
+                    : `ZIP (${Math.min(100, filtered.length)})`}
               </button>
             </div>
           </div>
         )}
 
-        {/* Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+        {/* Cards Grid / Compact List */}
+        <div
+          className={
+            viewMode === 'list'
+              ? 'flex flex-col gap-1.5'
+              : 'grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3.5'
+          }
+        >
           {pageItems.map((entry) => (
             <SheetCard
               key={entry.h}
@@ -622,6 +711,7 @@ export default function App() {
               allInstruments={manifest?.instruments || []}
               selected={selectedMap.has(entry.h)}
               isPlaying={playingEntry?.h === entry.h}
+              viewMode={viewMode}
               lang={lang}
               onToggleSelect={handleToggleSelect}
               onPlayPreview={handlePlayPreview}

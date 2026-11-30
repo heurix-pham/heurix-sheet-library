@@ -12,7 +12,8 @@
     "fflate": "^0.8.2",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "smplr": "^1.2.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

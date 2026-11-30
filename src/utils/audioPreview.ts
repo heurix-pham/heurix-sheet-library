@@ -170,10 +170,14 @@ export class WebSkyAudioPlayer {
     return Math.min(this.totalDurationMs, this.positionMs + (performance.now() - this.anchorPerfMs) * this.speed);
   }
 
-  play(): void {
-    if (!this.notes.length || this.playing) return;
+  warmup(): void {
     if (!this.ctx) this.ctx = new AudioContext();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  play(): void {
+    if (!this.notes.length || this.playing) return;
+    this.warmup();
     if (this.positionMs >= this.totalDurationMs) {
       this.positionMs = 0;
       this.nextIdx = 0;

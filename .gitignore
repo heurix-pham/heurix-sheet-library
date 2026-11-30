@@ -3,4 +3,6 @@ dist/
 .wrangler/
 .env
 .env.*
+.dev.vars
+worker/.dev.vars
 .DS_Store
